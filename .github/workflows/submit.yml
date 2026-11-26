@@ -20,7 +20,7 @@ env:
   #       xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
   #  It is not a password. It only works from this repository, on main.
   # ─────────────────────────────────────────────────────────────────────
-  HABS_KEY: "PASTE-YOUR-TEAM-KEY-HERE"
+  HABS_KEY: "c40db0e9-32c6-45dd-9345-648a93e8fe2b"
 
   # The same for every team. Leave these alone.
   HABS_TENANT_ID: 6fc0e479-449c-4700-b89c-7c4848058e30
@@ -47,7 +47,7 @@ jobs:
       - name: Check your team key is filled in
         run: |
           case "$HABS_KEY" in
-            ""|PASTE-YOUR-TEAM-KEY-HERE)
+            ""|c40db0e9-32c6-45dd-9345-648a93e8fe2b)
               echo "::error title=No team key::Open .github/workflows/submit.yml and put the line HABS sent you on the HABS_KEY line."
               exit 1 ;;
           esac
