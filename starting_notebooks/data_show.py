@@ -47,8 +47,10 @@ def show(data_df,channels,eeg_channels,start_sample,stop_sample):
 
 
 def extract_data_rest(data_df,channels,eeg_channels,start_sample,stop_sample,markers):
-    start_sample2, stop_sample2 = start_sample[stop_sample<=len(data_df)], stop_sample[stop_sample<=len(data_df)]
-    markers2 = markers[stop_sample<=len(data_df)]
+    # start_sample2, stop_sample2 = start_sample[stop_sample<=len(data_df)], stop_sample[stop_sample<=len(data_df)]
+    # markers2 = markers[stop_sample<=len(data_df)]
+    markers2 = markers
+    start_sample2, stop_sample2 = start_sample, stop_sample
     segment_df = [data_df.iloc[s:e] for s, e in zip(start_sample2, stop_sample2)].copy()
     other_channels = channels.loc[channels["mne_type"] != "eeg", "bdf_label"].tolist()
     # Skip the detailed 3D eye-model channels in this overview, the gaze and pupil diameter
@@ -62,37 +64,30 @@ def extract_data_rest(data_df,channels,eeg_channels,start_sample,stop_sample,mar
     row = np.empty((len(markers2),len(plot_channels)),dtype=object)
     for i,segment in enumerate(segment_df):
         for j,ch in enumerate(plot_channels) :
-            if ch in eeg_channels :
-                psd,freqs = psd_array_welch(segment[ch].to_numpy()/1e6,sfreq = 1000, n_fft=min(256, len(segment)))
-                row[i,j] = pd.Series(psd,index=freqs, name = ch)
-            else :
-                row[i,j] = segment[ch]
+            row[i,j] = segment[ch]
                 
     return xr.DataArray(row,dims=("markers","channels"),coords={"markers":markers2,"channels":plot_channels})
 
-def extract_data_video(data_df,channels,eeg_channels,start_sample,stop_sample,markers,labels):
-    start_sample2, stop_sample2 = start_sample[stop_sample<=len(data_df)], stop_sample[stop_sample<=len(data_df)]
-    markers2 = markers[stop_sample<=len(data_df)]
+def extract_data_video(data_df,channels,eeg_channels,start_sample,stop_sample,markers,labels,pid):
+    # start_sample2, stop_sample2 = start_sample[stop_sample<=len(data_df)], stop_sample[stop_sample<=len(data_df)]
+    # markers2 = markers[stop_sample<=len(data_df)]
+    markers2 = markers
+    start_sample2, stop_sample2 = start_sample, stop_sample
     segment_df = [data_df.iloc[s:e] for s, e in zip(start_sample2, stop_sample2)].copy()
     other_channels = channels.loc[channels["mne_type"] != "eeg", "bdf_label"].tolist()
     # Skip the detailed 3D eye-model channels in this overview, the gaze and pupil diameter
     other_channels: list[str] = [ch for ch in other_channels
-                    if not ch.lower().startswith(("eyeballcenter", "opticalaxis","gaze_x","gaze_y","pupildiameter_le","pupildiameter_ri"))]
+                    if not ch.lower().startswith(("resp","eyeballcenter", "opticalaxis","gaze_x","gaze_y","pupildiameter_le","pupildiameter_ri"))]
     #select useful eeg channels : Fp1,Fp2,F3,F4,Fz,T7,T8, P3, P4
     idx = [0,1,4,5,6,13,16,23,25]
     plot_channels = [eeg_channels[i] for i in idx] + list(other_channels)
     
-    #welch transform for eeg channels
     row = np.empty((len(markers2),len(plot_channels)),dtype=object)
     for i,segment in enumerate(segment_df):
         for j,ch in enumerate(plot_channels) :
-            if ch in eeg_channels :
-                psd,freqs = psd_array_welch(segment[ch].to_numpy()/1e6,sfreq = 1000, n_fft=min(256, len(segment)))
-                row[i,j] = pd.Series(psd,index=freqs, name = ch)
-            else :
-                row[i,j] = segment[ch]
-    
-    videos = labels.loc[labels["marker"] == markers2, "videos"]
+            row[i,j] = segment[ch]
+    sub = labels.loc[labels["participant_id"] == pid]
+    videos = sub.loc[sub["start_marker"].isin(markers2),"video"].values
     
     return xr.DataArray(row,dims=("videos","channels"),coords={"videos":videos,"channels":plot_channels})
 
@@ -124,3 +119,12 @@ def select_segment(
 
     return start_sample, stop_sample, n_samples
 
+def to_reference(dico,ref):
+    for k in dico.keys():
+        if k in ref.keys() and isinstance(ref[k],float):
+            dico[k] = dico[k]/ref[k]
+        elif k in ref.keys() and k=="Power":
+            ind = dico["Power"]["Channel"]
+            dico[k] = dico[k][["Gamma","Beta","Alpha"]].div(ref[k][["Gamma","Beta","Alpha"]],fill_value=0.)
+            dico[k].index = ind
+    return dico
