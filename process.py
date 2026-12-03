@@ -84,14 +84,18 @@ def process_ecg(ecg_signal):
 def process_eda(eda_signal):
     #eda signal extraction
     sfreq_eda = 1000
-    eda_comp = nk2.eda_phasic(eda_signal)
-    eda_phasic = eda_comp["EDA_Phasic"]
-    scl = eda_comp["EDA_Tonic"].to_numpy()
-    ampl_scl = np.max(scl) - np.min(scl)
-    scr,info = nk2.eda_peaks(eda_phasic)
-    n_peaks = scr["SCR_Peaks"].sum()
-    duration_min = len(eda_phasic)/sfreq_eda/60
-    peaks_per_min = n_peaks/duration_min
+    if np.max(eda_signal-np.mean(eda_signal)) > 0:
+        eda_comp = nk2.eda_phasic(eda_signal)
+        eda_phasic = eda_comp["EDA_Phasic"]
+        scl = eda_comp["EDA_Tonic"].to_numpy()
+        ampl_scl = np.max(scl) - np.min(scl)
+        scr,info = nk2.eda_peaks(eda_phasic)
+        n_peaks = scr["SCR_Peaks"].sum()
+        duration_min = len(eda_phasic)/sfreq_eda/60
+        peaks_per_min = n_peaks/duration_min
+    else :
+        ampl_scl = 1.
+        peaks_per_min = 1.
     return {"SCL":ampl_scl,"SCR":peaks_per_min}
 
 def process_eeg(eeg_signal):
