@@ -70,11 +70,13 @@ def create_set(bdf_path,labels):
             }
         )
         markers = events["description"].values
-        markers_right = np.array([int(m) for m in markers if int(m) in markers_videos.values])
+        markers_right = np.array([int(m) for m in markers if (int(m) in markers_videos.values or m in markers_videos.values)])
         sample = np.array([select_segment(data_df,sfreq,events,m,0) for m in markers_right]).transpose()
-        
-        row = extract_data_video(data_df,channels,eeg_channels,sample[0],sample[1],markers_right,labels,pid)
-        rows.append(row)
+        if len(sample) > 0:
+            row = extract_data_video(data_df,channels,eeg_channels,sample[0],sample[1],markers_right,labels,pid)
+            rows.append(row)
+        else :
+            print(f"no sample selected for {bdf}")
         print(bdf)
 
     if rows:
