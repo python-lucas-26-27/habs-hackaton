@@ -5,7 +5,7 @@ import numpy as np
 import mne
 import xarray as xr
 from itertools import chain
-from data_show import extract_data_rest, extract_data_video, select_segment, to_reference
+from starting_notebooks.data_show import extract_data_rest, extract_data_video, select_segment, to_reference
 
 cwd = Path.cwd().resolve()
 
