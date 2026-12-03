@@ -129,7 +129,7 @@ def process(data_dir: Path, out_dir: Path) -> None:
     """
     # Named rather than globbed over everything. The dataset is 351 GB: the
     # emotion-video recordings are 150-280 MB each, resting-state about 20.
-    recordings = sorted(data_dir.glob("PREPROCESSED/P00*/P00*_task-resting-state_*.bdf"))
+    recordings = sorted(data_dir.glob("PREPROCESSED/P*/P*_task-resting-state_*.bdf"))
     labels = pd.read_csv(Path(data_dir / "labels_train.csv"), na_values=["TESTSUBJECT"])
     labels = labels.dropna(subset=["final_emotion_label"])
     all_markers = pd.read_csv(Path(data_dir / "markers.csv"))
@@ -139,7 +139,7 @@ def process(data_dir: Path, out_dir: Path) -> None:
     reference = df_rest["10002"]
     reference.to_csv(out_dir / "reference.csv")
     
-    bdf_path = sorted(data_dir.glob("PREPROCESSED/P00*/P00*_day-*_task-emotion-video_multimodal.bdf"))
+    bdf_path = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-*_task-emotion-video_multimodal.bdf"))
 
     table_emotion = create_set(bdf_path,labels)
     df_emotion = process_video(table_emotion,handlers,reference)
