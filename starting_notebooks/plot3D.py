@@ -18,7 +18,7 @@ else:
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from bdf_loader import load_bdf
+from starting_notebooks.bdf_loader import load_bdf
 
 def create_set_reference(bdf_path,labels,all_markers):
     ids = [f.stem.split("_")[0] for f in bdf_path]

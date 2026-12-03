@@ -16,7 +16,6 @@ import numpy as np
 import pandas as pd
 import neurokit2 as nk2
 import matplotlib.pyplot as plt
-from starting_notebooks.plot3D import create_set, create_set_reference, process_rest, process_video
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import pairwise_distances
 from scipy.spatial.distance import squareform
@@ -29,7 +28,7 @@ from scipy.cluster.hierarchy import linkage, dendrogram, fcluster
 #: gaze samples on the same timeline as the 1 kHz signals.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "starting_notebooks"))
 from starting_notebooks.bdf_loader import load_bdf  # noqa: E402
-
+from starting_notebooks.plot3D import create_set, create_set_reference, process_rest, process_video
 #: BDF headers do not agree on a unit. MNE wants volts.
 TO_VOLTS = {"V": 1.0, "mV": 1e-3, "uV": 1e-6, "µV": 1e-6, "μV": 1e-6, "nV": 1e-9}
 
