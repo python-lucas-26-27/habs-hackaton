@@ -14,6 +14,13 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import neurokit2 as nk2
+import matplotlib.pyplot as plt
+from plot3D import create_set, create_set_reference, process_rest, process_video
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import pairwise_distances
+from scipy.spatial.distance import squareform
+from scipy.cluster.hierarchy import linkage, dendrogram, fcluster
 
 #: The loader that comes with the notebook travels with your job, because
 #: `habs submit` uploads this repository. It reads the .record_map beside a
@@ -59,6 +66,56 @@ def alpha_power(bdf: Path) -> pd.DataFrame:
         "seconds": eeg.n_times / rate,
     })
 
+def process_ecg(ecg_signal):
+    #ecg features extraction
+    ecg_signal, was_inverted = nk2.ecg_invert(ecg_signal)
+    clean = nk2.ecg_clean(ecg_signal)
+    R_peaks,_ = nk2.ecg_peaks(clean)
+    plt.plot(clean) if len(R_peaks[R_peaks["ECG_R_Peaks"]==1])==0 else None
+    BPM = nk2.signal_rate(R_peaks)
+    if len(R_peaks[R_peaks["ECG_R_Peaks"]==1]) > 2 :
+        HRV = nk2.hrv_time(R_peaks)
+    else :
+        HRV = None
+    if "HRV_MeanNN" in HRV:
+        res_hrv = HRV["HRV_MeanNN"][0] if len(HRV["HRV_MeanNN"])>0 else HRV["HRV_MeanNN"]
+    return {"BPM":np.mean(BPM),"HRV":res_hrv}
+
+def process_eda(eda_signal):
+    #eda signal extraction
+    sfreq_eda = 1000
+    eda_comp = nk2.eda_phasic(eda_signal)
+    eda_phasic = eda_comp["EDA_Phasic"]
+    scl = eda_comp["EDA_Tonic"].to_numpy()
+    ampl_scl = np.max(scl) - np.min(scl)
+    scr,info = nk2.eda_peaks(eda_phasic)
+    n_peaks = scr["SCR_Peaks"].sum()
+    duration_min = len(eda_phasic)/sfreq_eda/60
+    peaks_per_min = n_peaks/duration_min
+    return {"SCL":ampl_scl,"SCR":peaks_per_min}
+
+def process_eeg(eeg_signal):
+    #eeg features extraction
+    power = nk2.eeg_power(eeg_signal,1000,["Gamma","Beta","Alpha"])
+    alpha_f3 = power.loc[power["Channel"] == "F3", "Alpha"].iloc[0]
+    alpha_f4 = power.loc[power["Channel"] == "F4", "Alpha"].iloc[0]
+
+    asym = np.abs(np.log(alpha_f3) - np.log(alpha_f4))
+    return {"Power":power,"Asymetry":asym}
+
+handlers = {process_ecg : ["ECG"], process_eda : ["GSR"], process_eeg : ["Fp1","Fp2","F3","F4","Fz","T7","T8","P3","P4"]}
+
+def flatten_dict(d):
+    flat = []
+    for k, v in d.items():
+        if isinstance(v, pd.DataFrame):
+            v =v.select_dtypes("number")
+            for r in v.index:
+                for c in v.columns:
+                    flat.append(float(v.loc[r, c]))
+        else:
+            flat.append(float(v))
+    return flat
 
 def process(data_dir: Path, out_dir: Path) -> None:
     """Read recordings from data_dir, write your results into out_dir.
@@ -72,29 +129,68 @@ def process(data_dir: Path, out_dir: Path) -> None:
     """
     # Named rather than globbed over everything. The dataset is 351 GB: the
     # emotion-video recordings are 150-280 MB each, resting-state about 20.
-    recordings = sorted(data_dir.glob("CURATED/P*/P*_task-resting-state_*.bdf"))
-    print(f"{len(recordings)} resting-state recording(s) found; "
-          f"using up to {RECORDINGS}")
+    recordings = sorted(data_dir.glob("PREPROCESSED/P*/P*_task-resting-state_*.bdf"))
+    labels = pd.read_csv(Path(data_dir / "labels_train.csv"), na_values=["TESTSUBJECT"])
+    labels = labels.dropna(subset=["final_emotion_label"])
+    all_markers = pd.read_csv(Path(data_dir / "markers.csv"))
+    
+    table_rest = create_set_reference(recordings,labels,all_markers)
+    df_rest = process_rest(table_rest,handlers)
+    reference = df_rest["10002"]
+    reference.to_csv(out_dir / "reference.csv")
+    
+    bdf_path = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-*_task-emotion-video_multimodal.bdf"))
 
-    per_channel, summary = [], []
-    for bdf in recordings[:RECORDINGS]:
-        table = alpha_power(bdf)
-        table.insert(0, "recording", bdf.stem)
-        per_channel.append(table)
+    table_emotion = create_set(bdf_path,labels)
+    df_emotion = process_video(table_emotion,handlers,reference)
+    df_emotion.to_csv(out_dir / "features.csv")
+    
+    np_emotion = df_emotion.to_numpy().copy()
+    flat_cells = [[flatten_dict(c)
+              for c in person
+              if isinstance(c, dict) and len(c) > 0] for person in np_emotion]
+    print(flat_cells[0][0])
+    feat = len(flat_cells[0][0])
+    x_emotion = np.full(np_emotion.shape + (feat,), np.nan)
+    for i,p in enumerate(np_emotion):
+        for j,v in enumerate(p):
+            dico = np_emotion[i,j]
+            if isinstance(dico, dict) and len(dico) > 0:
+                x_emotion[i,j] = flatten_dict(dico)
 
-        strongest = table.loc[table.alpha_uV2.idxmax()]
-        summary.append({
-            "recording": bdf.stem,
-            "participant": bdf.parent.name,
-            "seconds": round(float(table.seconds.iloc[0]), 1),
-            "electrodes": len(table),
-            "alpha_uV2_mean": float(table.alpha_uV2.mean()),
-            "strongest_channel": strongest.channel,
-            "strongest_uV2": float(strongest.alpha_uV2),
-        })
-        print(f"  {bdf.stem}: {summary[-1]['alpha_uV2_mean']:.1f} uV^2 mean, "
-              f"strongest {strongest.channel} at {strongest.alpha_uV2:.1f}")
+    X = x_emotion.reshape(x_emotion.shape[0], -1)
+    print(X.shape,X)
+    
+    X = StandardScaler().fit_transform(X)
+    X_dist = pairwise_distances(X,metric="nan_euclidean")
+    participants = df_emotion.index.values
 
-    pd.DataFrame(summary).to_csv(out_dir / "alpha.tsv", sep="\t", index=False)
-    pd.concat(per_channel).to_csv(out_dir / "alpha_by_channel.tsv", sep="\t", index=False)
-    print(f"\nwrote alpha.tsv ({len(summary)} recordings) and alpha_by_channel.tsv")
+    fig,ax = plt.subplots()
+    im = plt.imshow(X_dist)
+    cbar = ax.figure.colorbar(im, ax=ax)
+    cbar.ax.set_ylabel("distance", rotation=-90, va="bottom")
+
+    ax.set_xticks(range(X_dist.shape[1]), labels=participants, rotation=-30, rotation_mode="xtick")
+    ax.set_yticks(range(X_dist.shape[0]), labels=participants)
+
+    for i in range(len(participants)):
+        for j in range(len(participants)):
+            text = ax.text(j, i, round(X_dist[i, j],2), ha="center", va="center", color="w")
+            
+    fig.tight_layout()
+    plt.plot()
+    plt.savefig(Path(out_dir / "distance_matrix.png"))
+    plt.close(fig)
+    
+    X_clust = (X_dist + X_dist.transpose())//2
+    Z = linkage(squareform(X_clust), method="average", metric="cityblock")
+    labels = fcluster(Z, t=384//2, criterion="maxclust")
+
+    fig, ax = plt.subplots(figsize=(14, 6))
+    dendrogram(Z, ax=ax)
+    fig.savefig(out_dir / "dendrogram.png")
+    plt.close(fig)
+
+    np.save(out_dir / "linkage.npy", Z)
+    pd.DataFrame({"index": np.arange(len(labels)), "cluster": labels}).to_csv(out_dir / "labels.csv", index=False)
+ 

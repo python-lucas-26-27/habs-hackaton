@@ -5,7 +5,7 @@ import numpy as np
 import mne
 import xarray as xr
 from itertools import chain
-from data_show import extract_data_video, select_segment, to_reference
+from data_show import extract_data_rest, extract_data_video, select_segment, to_reference
 
 cwd = Path.cwd().resolve()
 
@@ -19,6 +19,41 @@ else:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from bdf_loader import load_bdf
+
+def create_set_reference(bdf_path,labels,all_markers):
+    ids = [f.stem.split("_")[0] for f in bdf_path]
+    rows = []
+
+    for i,bdf in enumerate(bdf_path) :
+        raw, data_df, channels = load_bdf(bdf)
+        sfreq = float(raw.info["sfreq"])
+        eeg_channels = channels.loc[channels["mne_type"] == "eeg", "bdf_label"].tolist()#a python list of channels
+
+        markers_videos = labels.loc[labels["participant_id"]==ids[i], "start_marker"]#for videos, what about resting state ?
+        all_start_markers = all_markers["Start Marker"].values
+        
+        annotations = raw.annotations
+        events, event_id = mne.events_from_annotations(raw)
+        events = pd.DataFrame(
+            {
+                "onset_s": annotations.onset - raw.first_time,
+                "duration_s": annotations.duration,
+                "description": annotations.description,
+            }
+        )
+        markers = events["description"].values
+        markers_right = np.array([m for m in markers if int(m) in all_start_markers])
+        
+        sample = np.array([select_segment(data_df,sfreq,events,m,0) for m in markers_right]).transpose()
+        row = extract_data_rest(data_df,channels,eeg_channels,sample[0],sample[1],markers_right)
+        rows.append(row)
+        print(bdf)
+
+    if rows:
+        table3d = xr.concat(rows,dim=xr.DataArray(ids,dims="participant_id",name="participant_id"),join="outer")
+    else:
+        print("Aucun fichier trouvé.")
+    return table3d
 
 def create_set(bdf_path,labels):
     rows = []
@@ -57,6 +92,29 @@ def create_set(bdf_path,labels):
     else:
         print("Aucun fichier trouvé.")
     return table3d
+
+def process_rest(table3d,handlers):
+    sub = table3d.sel(channels=list(chain.from_iterable(handlers.values()))).transpose("participant_id", "markers", "channels")
+    persons = sub["participant_id"].values
+    markers = sub["markers"].values
+
+    results = np.empty((len(persons),len(markers)), dtype=dict)
+    for p in range(len(persons)):
+        for m in range(len(markers)):
+            out = dict()
+            t = sub[p, m]
+            for fn, ch in handlers.items():
+                sig = t.sel(channels=ch) if len(ch)> 1 else t.sel(channels=ch[0])
+                if sig is not None:
+                    sig = pd.DataFrame({c: s.item() for c, s in zip(ch, sig)}) if len(ch) > 1 else sig.item()
+                    out.update(fn(sig))
+                    print(persons[p],markers[m],ch)
+            results[p,m] = out
+
+    df_rest = pd.DataFrame(results, index=persons, columns=markers)
+    df_rest.index.name = "person"
+    df_rest.columns.name = "marker"
+    return df_rest
 
 def process_video(table3d,handlers,reference):
     """
