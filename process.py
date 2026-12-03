@@ -28,7 +28,7 @@ from scipy.cluster.hierarchy import linkage, dendrogram, fcluster
 #: are ECG, respiration, skin conductance or gaze -- and it puts the 166 Hz
 #: gaze samples on the same timeline as the 1 kHz signals.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "starting_notebooks"))
-from bdf_loader import load_bdf  # noqa: E402
+from starting_notebooks.bdf_loader import load_bdf  # noqa: E402
 
 #: BDF headers do not agree on a unit. MNE wants volts.
 TO_VOLTS = {"V": 1.0, "mV": 1e-3, "uV": 1e-6, "µV": 1e-6, "μV": 1e-6, "nV": 1e-9}
