@@ -32,7 +32,7 @@ def create_set_reference(bdf_path,labels,all_markers):
             }
         )
         markers = events["description"].values
-        markers_right = np.array([m for m in markers if int(m) in all_start_markers])
+        markers_right = np.array(["10002"])
         
         sample = np.array([select_segment(data_df,sfreq,events,m,0) for m in markers_right]).transpose()
         row = extract_data_rest(data_df,channels,eeg_channels,sample[0],sample[1],markers_right)
