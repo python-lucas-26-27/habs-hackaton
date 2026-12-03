@@ -7,17 +7,7 @@ import xarray as xr
 from itertools import chain
 from starting_notebooks.data_show import extract_data_rest, extract_data_video, select_segment, to_reference
 
-cwd = Path.cwd().resolve()
 
-if (cwd / "starting_notebooks" / "bdf_loader.py").is_file():
-    ROOT = cwd / "habs-hackathon-template" 
-elif cwd.name == "starting_notebooks" and (cwd / "bdf_loader.py").is_file():
-    ROOT = cwd.parent
-else:
-    raise RuntimeError("Start the kernel in the repository root or starting_notebooks/.")
-
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 from starting_notebooks.bdf_loader import load_bdf
 
 def create_set_reference(bdf_path,labels,all_markers):
