@@ -5,6 +5,7 @@ import numpy as np
 import xarray as xr
 from mne.time_frequency import psd_array_welch
 import pandas as pd
+from itertools import chain
    
 
 def show(data_df,channels,eeg_channels,start_sample,stop_sample):
@@ -46,51 +47,92 @@ def show(data_df,channels,eeg_channels,start_sample,stop_sample):
     return
 
 
-def extract_data_rest(data_df,channels,eeg_channels,start_sample,stop_sample,markers):
+def features(segment,handlers):
+    out = {}
+    if segment is not None:
+        for fn,ch in handlers.items() :
+            out.update(fn(segment[ch])) if len(ch)>1 else out.update(fn(segment[ch[0]]))
+    return out
+
+def extract_data_rest(data_df,handlers,start_sample,stop_sample):
     # start_sample2, stop_sample2 = start_sample[stop_sample<=len(data_df)], stop_sample[stop_sample<=len(data_df)]
     # markers2 = markers[stop_sample<=len(data_df)]
-    markers2 = markers
-    start_sample2, stop_sample2 = start_sample, stop_sample
-    segment_df = [data_df.iloc[s:e] for s, e in zip(start_sample2, stop_sample2)].copy()
-    other_channels = channels.loc[channels["mne_type"] != "eeg", "bdf_label"].tolist()
-    # Skip the detailed 3D eye-model channels in this overview, the gaze and pupil diameter
-    other_channels: list[str] = [ch for ch in other_channels
-                    if not ch.lower().startswith(("eyeballcenter", "opticalaxis","gaze_x","gaze_y","pupildiameter_le","pupildiameter_ri"))]
-    #select useful eeg channels : Fp1,Fp2,F3,F4,Fz,T7,T8, P3, P4
-    idx = [0,1,4,5,6,13,16,23,25]
-    plot_channels = [eeg_channels[i] for i in idx] + list(other_channels)
+    segment = data_df.iloc[start_sample:stop_sample].copy()
     
-    #welch transform for eeg channels
-    row = np.empty((len(markers2),len(plot_channels)),dtype=object)
-    for i,segment in enumerate(segment_df):
-        for j,ch in enumerate(plot_channels) :
-            row[i,j] = segment[ch]
+    row = features(segment,handlers)
                 
-    return xr.DataArray(row,dims=("markers","channels"),coords={"markers":markers2,"channels":plot_channels})
+    return row
 
-def extract_data_video(data_df,channels,eeg_channels,start_sample,stop_sample,markers,labels,pid):
-    # start_sample2, stop_sample2 = start_sample[stop_sample<=len(data_df)], stop_sample[stop_sample<=len(data_df)]
-    # markers2 = markers[stop_sample<=len(data_df)]
-    markers2 = markers
-    start_sample2, stop_sample2 = start_sample, stop_sample
-    segment_df = [data_df.iloc[s:e] for s, e in zip(start_sample2, stop_sample2)].copy()
-    other_channels = channels.loc[channels["mne_type"] != "eeg", "bdf_label"].tolist()
-    # Skip the detailed 3D eye-model channels in this overview, the gaze and pupil diameter
-    other_channels: list[str] = [ch for ch in other_channels
-                    if not ch.lower().startswith(("resp","eyeballcenter", "opticalaxis","gaze_x","gaze_y","pupildiameter_le","pupildiameter_ri"))]
-    #select useful eeg channels : Fp1,Fp2,F3,F4,Fz,T7,T8, P3, P4
-    idx = [0,1,4,5,6,13,16,23,25]
-    plot_channels = [eeg_channels[i] for i in idx] + list(other_channels)
+def extract(ref,handlers,segment,row,i=0):
+    if i==len(segment):
+        return row
+    else :
+        out = features(segment[i],handlers)
+        row[i] = to_reference(out,ref)
+        return extract(ref,handlers,segment,row,i=i+1)
+
+def extract_data_video(data_df,handlers,ref,start_sample,stop_sample,markers,labels,pid):
+
+    segment_df = [data_df.iloc[s:e] for s, e in zip(start_sample, stop_sample)].copy()
     
-    row = np.empty((len(markers2),len(plot_channels)),dtype=object)
-    for i,segment in enumerate(segment_df):
-        for j,ch in enumerate(plot_channels) :
-            row[i,j] = segment[ch]
+    row = np.empty((len(markers)),dtype=object)
+    row = extract(ref,handlers,segment_df,row,i=0)
     sub = labels.loc[labels["participant_id"] == pid]
-    videos = sub.loc[sub["start_marker"].isin(markers2),"video"].values
+    videos = sub.loc[sub["start_marker"].isin(markers),"video"].values
     
-    return xr.DataArray(row,dims=("videos","channels"),coords={"videos":videos,"channels":plot_channels})
+    return xr.DataArray(row,dims=("videos"),coords={"videos":videos})
 
+def process_person(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf) :
+    raw, data_df, channels = load_bdf(bdf_rest)
+    
+    id_p = bdf_rest.stem.split("_")[0]
+    sub = labels.loc[labels["participant_id"] == id_p]
+    markers_videos = sub.loc[~sub["video"].duplicated(keep="first"), "start_marker"]#for videos, what about resting state ?
+    marker_rest = "10002"
+    
+    #reference : rest
+    annotations = raw.annotations
+    events= pd.DataFrame(
+        {
+            "onset_s": annotations.onset - raw.first_time,
+            "description": annotations.description,
+        }
+    )
+    start_rest,stop_rest = select_segment(data_df,1000,events,marker_rest)
+    ref = extract_data_rest(data_df,handlers,start_rest,stop_rest)
+    
+    #videos
+    
+    raw, data_df, channels = load_bdf(bdf_emotion)
+    annotations = raw.annotations
+    events = pd.DataFrame(
+        {
+            "onset_s": annotations.onset - raw.first_time,
+            "description": annotations.description,
+        }
+    )
+    markers = events["description"].values
+    markers_videos = np.array([int(m) for m in markers if (int(m) in markers_videos.values or m in markers_videos.values)])
+    
+    sample = np.array([select_segment(data_df,sfreq,events,m,0) for m in markers_videos]).transpose()
+    if len(sample) > 0:
+        row = extract_data_video(data_df,handlers,ref,sample[0],sample[1],markers_videos, labels, id_p)
+        print(id_p)
+        return row
+    else :
+        print(f"no sample selected for {id_p}")
+        return None
+
+def recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows=[],i=0):
+    if i==len(bdf_rest):
+        return rows
+    else :
+        row = process_person(bdf_rest[i],bdf_emotion[i],labels,handlers,sfreq,load_bdf)
+        if row is not None:
+            rows.append(row)
+            return recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows,i=i+1)
+        else :
+            return recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows,i=i+1)
 
 def select_segment(
     data_df,
@@ -113,11 +155,11 @@ def select_segment(
         raise ValueError(
             "Segment must contain at least two samples and fit inside the recording."
         )
-    print(
-        f"Selected samples {start_sample}:{stop_sample} ({start_sample / sfreq:.3f}–{stop_sample / sfreq:.3f} s)"
-    )
+    # print(
+    #     f"Selected samples {start_sample}:{stop_sample} ({start_sample / sfreq:.3f}–{stop_sample / sfreq:.3f} s)"
+    # )
 
-    return start_sample, stop_sample, n_samples
+    return start_sample, stop_sample
 
 def to_reference(dico,ref):
     for k in dico.keys():

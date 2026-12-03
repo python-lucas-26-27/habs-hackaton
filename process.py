@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import neurokit2 as nk2
 import matplotlib.pyplot as plt
+import xarray as xr
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import pairwise_distances
 from scipy.spatial.distance import squareform
@@ -28,7 +29,7 @@ from scipy.cluster.hierarchy import linkage, dendrogram, fcluster
 #: gaze samples on the same timeline as the 1 kHz signals.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "starting_notebooks"))
 from starting_notebooks.bdf_loader import load_bdf  # noqa: E402
-from starting_notebooks.plot3D import create_set, create_set_reference, process_rest, process_video
+from starting_notebooks.data_show import recursive_process
 #: BDF headers do not agree on a unit. MNE wants volts.
 TO_VOLTS = {"V": 1.0, "mV": 1e-3, "uV": 1e-6, "µV": 1e-6, "μV": 1e-6, "nV": 1e-9}
 
@@ -133,27 +134,26 @@ def process(data_dir: Path, out_dir: Path) -> None:
     """
     # Named rather than globbed over everything. The dataset is 351 GB: the
     # emotion-video recordings are 150-280 MB each, resting-state about 20.
-    recordings = sorted(data_dir.glob("PREPROCESSED/P*/P*_task-resting-state_*.bdf"))
+    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P00*/P00*_task-resting-state_*.bdf"))
+    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P00*/P00*_day-*_task-emotion-video_multimodal.bdf"))
     labels = pd.read_csv(Path(data_dir / "labels_train.csv"), na_values=["TESTSUBJECT"])
     labels = labels.dropna(subset=["final_emotion_label"])
-    all_markers = pd.read_csv(Path(data_dir / "markers.csv"))
+    sfreq = 1000
     
-    table_rest = create_set_reference(recordings,labels,all_markers)
-    df_rest = process_rest(table_rest,handlers)
-    reference = df_rest["10002"]
-    reference.to_csv(out_dir / "reference.csv")
+    rows = recursive_process(bdf_path_rest,bdf_path_emotion,labels,handlers,sfreq,load_bdf)
+    if rows:
+        df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_rest.stem.split("_")[0] for bdf_rest in bdf_path_rest],dims="participant_id",name="participant_id"),join="outer")
+        df_emotion = df_emotion.to_pandas()
+    else:
+        print("Aucun fichier trouvé.")
     
-    bdf_path = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-*_task-emotion-video_multimodal.bdf"))
-
-    table_emotion = create_set(bdf_path,labels)
-    df_emotion = process_video(table_emotion,handlers,reference)
     df_emotion.to_csv(out_dir / "features.csv")
     
     np_emotion = df_emotion.to_numpy().copy()
     flat_cells = [[flatten_dict(c)
               for c in person
               if isinstance(c, dict) and len(c) > 0] for person in np_emotion]
-    print(flat_cells[0][0])
+    
     feat = len(flat_cells[0][0])
     x_emotion = np.full(np_emotion.shape + (feat,), np.nan)
     for i,p in enumerate(np_emotion):
@@ -163,7 +163,6 @@ def process(data_dir: Path, out_dir: Path) -> None:
                 x_emotion[i,j] = flatten_dict(dico)
 
     X = x_emotion.reshape(x_emotion.shape[0], -1)
-    print(X.shape,X)
     
     X = StandardScaler().fit_transform(X)
     X_dist = pairwise_distances(X,metric="nan_euclidean")
@@ -174,7 +173,7 @@ def process(data_dir: Path, out_dir: Path) -> None:
     cbar = ax.figure.colorbar(im, ax=ax)
     cbar.ax.set_ylabel("distance", rotation=-90, va="bottom")
 
-    ax.set_xticks(range(X_dist.shape[1]), labels=participants, rotation=-30, rotation_mode="xtick")
+    ax.set_xticks(range(X_dist.shape[1]), labels=participants, rotation=-30, rotation_mode="default")
     ax.set_yticks(range(X_dist.shape[0]), labels=participants)
 
     for i in range(len(participants)):
