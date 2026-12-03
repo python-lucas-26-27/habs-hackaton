@@ -14,4 +14,5 @@ scipy==1.17.1
 neurokit2
 xarray
 IPython
-sklearn
+sickit-learn
+matplotlib
