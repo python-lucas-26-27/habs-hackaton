@@ -143,11 +143,11 @@ def process(data_dir: Path, out_dir: Path) -> None:
     rows = recursive_process(bdf_path_rest,bdf_path_emotion,labels,handlers,sfreq,load_bdf)
     if rows:
         df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_rest.stem.split("_")[0] for bdf_rest in bdf_path_rest],dims="participant_id",name="participant_id"),join="outer")
-        df_emotion = df_emotion.to_pandas()
+        df_panda = df_emotion.to_pandas()
     else:
         print("Aucun fichier trouvé.")
     
-    df_emotion.to_csv(out_dir / "features.csv")
+    df_panda.to_csv(out_dir / "features.csv")
     
     np_emotion = df_emotion.to_numpy().copy()
     flat_cells = [[flatten_dict(c)
