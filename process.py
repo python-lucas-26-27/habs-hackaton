@@ -134,8 +134,8 @@ def process(data_dir: Path, out_dir: Path) -> None:
     """
     # Named rather than globbed over everything. The dataset is 351 GB: the
     # emotion-video recordings are 150-280 MB each, resting-state about 20.
-    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P00*/P00*_task-resting-state_*.bdf"))
-    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P00*/P00*_day-*_task-emotion-video_multimodal.bdf"))
+    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P*/P*_task-resting-state_*.bdf"))
+    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-*_task-emotion-video_multimodal.bdf"))
     labels = pd.read_csv(Path(data_dir / "labels_train.csv"), na_values=["TESTSUBJECT"])
     labels = labels.dropna(subset=["final_emotion_label"])
     sfreq = 1000
@@ -166,7 +166,7 @@ def process(data_dir: Path, out_dir: Path) -> None:
     
     X = StandardScaler().fit_transform(X)
     X_dist = pairwise_distances(X,metric="nan_euclidean")
-    participants = df_emotion.index.values
+    participants = df_emotion["participant_id"].values
 
     fig,ax = plt.subplots()
     im = plt.imshow(X_dist)
