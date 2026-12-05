@@ -140,6 +140,9 @@ def process(data_dir: Path, out_dir: Path) -> None:
     labels = labels.dropna(subset=["final_emotion_label"])
     sfreq = 1000
     
+    bdf_path_rest = bdf_path_rest[:100]
+    bdf_path_emotion = bdf_path_emotion[:100]
+    
     rows = recursive_process(bdf_path_rest,bdf_path_emotion,labels,handlers,sfreq,load_bdf)
     if rows:
         df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_rest.stem.split("_")[0] for bdf_rest in bdf_path_rest],dims="participant_id",name="participant_id"),join="outer")
