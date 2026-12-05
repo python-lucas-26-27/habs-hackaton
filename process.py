@@ -134,8 +134,8 @@ def process(data_dir: Path, out_dir: Path) -> None:
     """
     # Named rather than globbed over everything. The dataset is 351 GB: the
     # emotion-video recordings are 150-280 MB each, resting-state about 20.
-    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P*/P*_task-resting-state_*.bdf"))
-    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-*_task-emotion-video_multimodal.bdf"))
+    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-1_task-resting-state_*.bdf"))
+    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-1_task-emotion-video_multimodal.bdf"))
     labels = pd.read_csv(Path(data_dir / "labels_train.csv"), na_values=["TESTSUBJECT"])
     labels = labels.dropna(subset=["final_emotion_label"])
     sfreq = 1000
@@ -145,7 +145,7 @@ def process(data_dir: Path, out_dir: Path) -> None:
     
     rows = recursive_process(bdf_path_rest,bdf_path_emotion,labels,handlers,sfreq,load_bdf)
     if rows:
-        df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_rest.stem.split("_")[0] for bdf_rest in bdf_path_rest],dims="participant_id",name="participant_id"),join="outer")
+        df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_path_rest.stem.split("_")[0] for bdf_rest in bdf_path_rest],dims="participant_id",name="participant_id"),join="outer")
         df_panda = df_emotion.to_pandas()
     else:
         print("Aucun fichier trouvé.")
