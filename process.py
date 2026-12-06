@@ -134,8 +134,8 @@ def process(data_dir: Path, out_dir: Path) -> None:
     """
     # Named rather than globbed over everything. The dataset is 351 GB: the
     # emotion-video recordings are 150-280 MB each, resting-state about 20.
-    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-1_task-resting-state_*.bdf"))
-    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P*/P*_day-1_task-emotion-video_multimodal.bdf"))
+    bdf_path_rest = sorted(data_dir.glob("PREPROCESSED/P0[0-6]*/*_day-1_task-resting-state_*.bdf"))
+    bdf_path_emotion = sorted(data_dir.glob("PREPROCESSED/P0[0-6]*/P*_day-1_task-emotion-video_multimodal.bdf"))
     labels = pd.read_csv(Path(data_dir / "labels_train.csv"), na_values=["TESTSUBJECT"])
     labels = labels.dropna(subset=["final_emotion_label"])
     sfreq = 1000
@@ -143,9 +143,9 @@ def process(data_dir: Path, out_dir: Path) -> None:
     bdf_path_rest = bdf_path_rest[:100]
     bdf_path_emotion = bdf_path_emotion[:100]
     
-    rows = recursive_process(bdf_path_rest,bdf_path_emotion,labels,handlers,sfreq,load_bdf)
+    rows,indices = recursive_process(bdf_path_rest,bdf_path_emotion,labels,handlers,sfreq,load_bdf)
     if rows:
-        df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_path_rest.stem.split("_")[0] for bdf_rest in bdf_path_rest],dims="participant_id",name="participant_id"),join="outer")
+        df_emotion = xr.concat(rows,dim=xr.DataArray([bdf_path_rest[i].stem.split("_")[0] for i in indices],dims="participant_id",name="participant_id"),join="outer")
         df_panda = df_emotion.to_pandas()
     else:
         print("Aucun fichier trouvé.")
@@ -179,9 +179,9 @@ def process(data_dir: Path, out_dir: Path) -> None:
     ax.set_xticks(range(X_dist.shape[1]), labels=participants, rotation=-30, rotation_mode="default")
     ax.set_yticks(range(X_dist.shape[0]), labels=participants)
 
-    for i in range(len(participants)):
-        for j in range(len(participants)):
-            text = ax.text(j, i, round(X_dist[i, j],2), ha="center", va="center", color="w")
+    # for i in range(len(participants)):
+    #     for j in range(len(participants)):
+    #         text = ax.text(j, i, round(X_dist[i, j],2), ha="center", va="center", color="w")
             
     fig.tight_layout()
     plt.plot()
