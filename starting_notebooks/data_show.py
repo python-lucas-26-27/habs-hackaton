@@ -123,16 +123,17 @@ def process_person(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf) :
         print(f"no sample selected for {id_p}")
         return None
 
-def recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows=[],i=0):
+def recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows=[],indices=[],i=0):
     if i==len(bdf_rest):
-        return rows
+        return rows,indices
     else :
         row = process_person(bdf_rest[i],bdf_emotion[i],labels,handlers,sfreq,load_bdf)
         if row is not None:
+            indices.append(i)
             rows.append(row)
-            return recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows,i=i+1)
+            return recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows,indices,i=i+1)
         else :
-            return recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows,i=i+1)
+            return recursive_process(bdf_rest,bdf_emotion,labels,handlers,sfreq,load_bdf,rows,indices,i=i+1)
 
 def select_segment(
     data_df,
